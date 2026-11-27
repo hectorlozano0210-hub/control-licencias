@@ -17,7 +17,7 @@ import { SdkDocsView } from "@/components/SdkDocsView";
 import { MasterLoginView } from "@/components/MasterLoginView";
 import { Spotlight } from "@/components/ui/Spotlight";
 import { formatFingerprintPreview } from "@/lib/security/client-fingerprint";
-import { Laptop, LogOut, RefreshCw, ShieldCheck } from "lucide-react";
+import { Database, Laptop, LogOut, RefreshCw, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import {
   License,
@@ -60,6 +60,56 @@ export default function Home() {
   // Super Admin Master Session State
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [activeFingerprint, setActiveFingerprint] = useState<string>("");
+
+  // Database / Supabase Connection Status
+  const [dbStatus, setDbStatus] = useState<{
+    connected: boolean;
+    provider?: string;
+    latency_ms?: number;
+    error?: string;
+    isChecking: boolean;
+  }>({ connected: false, isChecking: true });
+
+  const checkDbConnection = useCallback(async (manual = false) => {
+    try {
+      setDbStatus((prev) => ({ ...prev, isChecking: true }));
+      const res = await fetch("/health", { cache: "no-store" });
+      const data = await res.json();
+      const connected = Boolean(data.database?.connected);
+      const latency = data.database?.latency_ms;
+      const errorMsg = data.database?.error;
+
+      setDbStatus({
+        connected,
+        provider: data.database?.provider || "supabase",
+        latency_ms: latency,
+        error: errorMsg,
+        isChecking: false,
+      });
+
+      if (manual) {
+        if (connected) {
+          toast.success("¡Supabase está Activo y Conectado!", {
+            description: `Latencia: ${latency}ms. Todas las licencias y clientes se sincronizan en la nube.`,
+          });
+        } else {
+          toast.warning("Supabase no responde aún", {
+            description: "El proyecto en Supabase sigue pausado o desconectado. Si pulsaste 'Restore project', espera 1 o 2 minutos y vuelve a pulsar este botón.",
+            duration: 8000,
+          });
+        }
+      }
+    } catch {
+      setDbStatus({ connected: false, isChecking: false });
+      if (manual) {
+        toast.error("No se pudo contactar el endpoint de verificación de base de datos.");
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    checkDbConnection();
+  }, [checkDbConnection]);
 
   // Verificar sesión maestra al montar la aplicación
   useEffect(() => {
@@ -126,13 +176,15 @@ export default function Home() {
         const clientsData = await clientsRes.json();
         if (clientsData.clients) {
           setClients(clientsData.clients);
-          // If detailed client is open, keep it updated
-          if (selectedClientForDetail) {
-            const updated = clientsData.clients.find(
-              (c: CompanyWithStats) => c.id === selectedClientForDetail.id
+          // If detailed client is open, keep it updated without re-triggering refreshData
+          setSelectedClientForDetail((prev) => {
+            if (!prev) return null;
+            return (
+              clientsData.clients.find(
+                (c: CompanyWithStats) => c.id === prev.id
+              ) || prev
             );
-            if (updated) setSelectedClientForDetail(updated);
-          }
+          });
         }
       }
 
@@ -147,7 +199,7 @@ export default function Home() {
     } finally {
       setIsLoading(false);
     }
-  }, [selectedClientForDetail]);
+  }, []);
 
   useEffect(() => {
     refreshData();
@@ -317,7 +369,7 @@ export default function Home() {
         <div className="max-w-7xl mx-auto">
           {/* Top Bar: Estación Maestra & Cerrar Sesión Maestra */}
           <div className="mb-6 pb-4 border-b border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-medium shadow-sm">
                 <span className="relative flex h-2 w-2">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
@@ -331,9 +383,41 @@ export default function Home() {
                   </span>
                 </span>
               </div>
-              <span className="text-[11px] text-zinc-500 hidden sm:inline">
-                • Hardware Vinculado
-              </span>
+
+              {/* Botón de Estado y Diagnóstico de Supabase en Tiempo Real */}
+              <button
+                onClick={() => checkDbConnection(true)}
+                disabled={dbStatus.isChecking}
+                className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-medium border transition-all active:scale-95 ${
+                  dbStatus.connected
+                    ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-300 hover:bg-emerald-500/20"
+                    : "bg-amber-500/15 border-amber-500/30 text-amber-300 hover:bg-amber-500/25 animate-pulse"
+                }`}
+                title="Haz clic para probar la conexión con Supabase en tiempo real"
+              >
+                <span className="relative flex h-2 w-2">
+                  {dbStatus.connected ? (
+                    <>
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                    </>
+                  ) : (
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-400" />
+                  )}
+                </span>
+                <Database className={`w-3.5 h-3.5 ${dbStatus.connected ? "text-emerald-400" : "text-amber-400"}`} />
+                <span>
+                  {dbStatus.isChecking ? (
+                    <span className="flex items-center gap-1.5">
+                      <RefreshCw className="w-3 h-3 animate-spin" /> Probando...
+                    </span>
+                  ) : dbStatus.connected ? (
+                    `Supabase: En Línea (${dbStatus.latency_ms || 0}ms)`
+                  ) : (
+                    "Supabase: Desconectado / Pausado (Probar)"
+                  )}
+                </span>
+              </button>
             </div>
 
             <button

@@ -45,12 +45,24 @@ export async function checkDatabaseHealth(forceFailure = false): Promise<Databas
         clearTimeout(timeoutId);
         const latency_ms = Math.round(performance.now() - start);
 
-        if (error) {
+        let pingError = error;
+        if (pingError && !pingError.message?.toLowerCase().includes("fetch failed")) {
+          const resLic = await supabase
+            .from("licenses")
+            .select("id")
+            .limit(1)
+            .abortSignal(controller.signal);
+          if (!resLic.error) {
+            pingError = null;
+          }
+        }
+
+        if (pingError) {
           return {
             connected: false,
             provider: "supabase",
             latency_ms,
-            error: error.message,
+            error: pingError.message,
             source: dbConfig.source,
           };
         }
