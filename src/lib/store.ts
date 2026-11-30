@@ -366,13 +366,27 @@ class DataHub {
 
   createLicense(data: {
     company_id: string;
+    company_name?: string;
+    company_nit?: string;
     app_id: string;
     plan_tier: 'Standard' | 'Professional' | 'Enterprise';
     max_seats: number;
     duration_days: number;
     notes?: string;
   }) {
-    const company = this.companies.find(c => c.id === data.company_id);
+    let company = this.companies.find(c => c.id === data.company_id);
+    if (!company && data.company_id) {
+      company = {
+        id: data.company_id,
+        name: data.company_name || "Cliente Registrado",
+        nit_rut: data.company_nit || "N/A",
+        email: "",
+        status: "active",
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+      this.companies.unshift(company);
+    }
     let app = this.apps.find(a => a.id === data.app_id || a.slug === data.app_id || (data.app_id === "app_joyeria" && a.slug === "joyeria-erp") || (data.app_id === "masterfixpc-joyerias" && a.slug === "joyeria-erp"));
     if (!app && data.app_id) {
       app = {

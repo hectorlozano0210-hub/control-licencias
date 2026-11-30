@@ -145,24 +145,14 @@ export async function POST(req: NextRequest) {
     const resolvedCupos = Number(cupos || max_activations || max_seats) || 1;
     const resolvedDuration = Number(duration_days) || 365;
 
-    // 1. Crear registro base en el store local para generación criptográfica de la clave
-    const newLic = store.createLicense({
-      company_id: selectedCompany ? selectedCompany.id : targetCompanyId,
-      app_id: targetAppId,
-      plan_tier: resolvedPlanTier,
-      max_seats: resolvedCupos,
-      duration_days: resolvedDuration,
-      notes,
-    });
-
-    // 2. Conectar y persistir de forma real en Supabase con privilegios administrativos
+    // 1. Conectar con Supabase con privilegios administrativos
     const supabase = getSupabaseAdminClient();
 
     if (!supabase) {
       const dbConfig = getDatabaseConfig();
       const msg = !dbConfig.url
-        ? "No se ha configurado SUPABASE_URL en las variables de entorno de Render."
-        : "No se ha configurado SUPABASE_SERVICE_ROLE_KEY en las variables de entorno de Render.";
+        ? "No se ha configurado SUPABASE_URL en las variables de entorno."
+        : "No se ha configurado SUPABASE_SERVICE_ROLE_KEY en las variables de entorno.";
       console.error("[SUPABASE][CONFIG_MISSING]", msg);
       return NextResponse.json(
         {
@@ -179,19 +169,23 @@ export async function POST(req: NextRequest) {
 
     let customerId: string | null = null;
     let emailCliente = customer_email || null;
+    let resolvedCompanyName = selectedCompany?.name;
+    let resolvedCompanyNit = selectedCompany?.nit_rut;
 
-    // 3. Vincular con tabla clients en Supabase: customer_id = client.id, customer_email = client.contact_email
+    // 2. Vincular con tabla clients en Supabase antes de crear en store local
     if (targetCompanyId && isUuid(targetCompanyId)) {
       customerId = targetCompanyId;
       try {
         const { data: clientRow } = await supabase
           .from("clients")
-          .select("id, contact_email, company_name")
+          .select("id, contact_email, company_name, tax_id")
           .eq("id", targetCompanyId)
           .maybeSingle();
 
         if (clientRow) {
           customerId = clientRow.id;
+          resolvedCompanyName = clientRow.company_name || resolvedCompanyName;
+          resolvedCompanyNit = clientRow.tax_id || resolvedCompanyNit;
           if (!emailCliente && clientRow.contact_email) {
             emailCliente = clientRow.contact_email;
           }
@@ -204,6 +198,18 @@ export async function POST(req: NextRequest) {
     if (!emailCliente && selectedCompany?.email) {
       emailCliente = selectedCompany.email;
     }
+
+    // 3. Crear registro base en el store local para generación criptográfica de la clave
+    const newLic = store.createLicense({
+      company_id: selectedCompany ? selectedCompany.id : targetCompanyId,
+      company_name: resolvedCompanyName,
+      company_nit: resolvedCompanyNit,
+      app_id: targetAppId,
+      plan_tier: resolvedPlanTier,
+      max_seats: resolvedCupos,
+      duration_days: resolvedDuration,
+      notes,
+    });
 
     const planDbValue = plan || (resolvedPlanTier === "Professional" ? "PRO" : resolvedPlanTier === "Standard" ? "STD" : "ENT");
 
